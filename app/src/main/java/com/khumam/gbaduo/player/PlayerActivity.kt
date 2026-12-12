@@ -11,6 +11,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -33,6 +36,7 @@ import com.khumam.gbaduo.companion.CompanionController
 import com.khumam.gbaduo.companion.CompanionPlacement
 import com.khumam.gbaduo.companion.CompanionPresentation
 import com.khumam.gbaduo.companion.CompanionSettings
+import com.khumam.gbaduo.companion.SplitLayout
 import com.khumam.gbaduo.companion.PackFingerprint
 import com.khumam.gbaduo.companion.PackManifest
 import com.khumam.gbaduo.companion.PackStore
@@ -86,6 +90,9 @@ class PlayerActivity : Activity() {
     private var perfOverlay: PerfOverlayView? = null
     private var touchController: TouchControllerView? = null
 
+    /** Split view: a one-screen device held upright, game on top and companion docked below (see [applySplitLayout]). */
+    private var split = false
+
     /**
      * Whether this is Android's top resumed activity: the one on the top focused display,
      * which is where controller key events go. Not the same as [hasWindowFocus], which is
@@ -114,6 +121,7 @@ class PlayerActivity : Activity() {
                 View.SYSTEM_UI_FLAG_FULLSCREEN
             )
         setContentView(R.layout.activity_player)
+        allowPortraitOnOneScreen()
         // RetroAchievements: logs in with the stored token (if any) and shows popups over the game.
         RetroAchievements.init(this)
         achievementPopups = AchievementPopups(findViewById(android.R.id.content) as android.widget.FrameLayout).also { it.attach() }
@@ -196,6 +204,10 @@ class PlayerActivity : Activity() {
         perfOverlay = PerfOverlayView(findViewById(android.R.id.content) as android.widget.FrameLayout, PerfOverlaySettings.default(this)) { emu.framesRun }
             .also { it.attach() }
         if (TouchControlsSettings.enabled(this)) addTouchController(gameView)
+        // Turning the device resizes the screen without recreating the activity (configChanges): lay out again.
+        (gameView.parent as ViewGroup).addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or_, ob ->
+            if (r - l != or_ - ol || b - t != ob - ot) v.post(::applySplitLayout)
+        }
 
         // The quick menu and companion screen talk to the core, so wait until the emu thread has loaded it.
         waitForLoadThenSetUp(gameView, header, crc32, storage)
@@ -520,6 +532,55 @@ class PlayerActivity : Activity() {
         root.addView(overlay, root.indexOfChild(gameView) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         companionOverlay = overlay
         quickMenu?.onShowCompanion = ::showCompanion
+        root.post(::applySplitLayout)
+    }
+
+    /**
+     * The game is locked to landscape for the Thor. With no second screen it may turn (as the player's rotation
+     * setting allows), so a tablet held upright gets the split view.
+     */
+    private fun allowPortraitOnOneScreen() {
+        val displayManager = getSystemService(DisplayManager::class.java)
+        val gameDisplay = display?.displayId ?: CompanionPlacement.MAIN_DISPLAY
+        val presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).map { it.displayId }
+        if (CompanionPlacement.choose(gameDisplay, presentationDisplays) is CompanionPlacement.Target.Overlay) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+    }
+
+    /**
+     * Upright (taller than wide) with the companion on this screen: the game takes the top part and the companion is
+     * docked below, always up, with the game running. Otherwise the game fills the screen and the companion is the
+     * on-demand overlay again.
+     */
+    private fun applySplitLayout() {
+        if (isFinishing || isDestroyed) return
+        val gameView = findViewById<GameView>(R.id.game_view)
+        val root = gameView.parent as ViewGroup
+        val width = root.width
+        val height = root.height
+        if (width == 0 || height == 0) return
+        val overlay = companionOverlay
+        val wantSplit = overlay != null && SplitLayout.applies(width, height)
+        if (wantSplit && !split) hideCompanion()   // the floating overlay goes away before docking
+        split = wantSplit
+        val companionHeight = if (wantSplit) SplitLayout.companionHeight(width, height) else 0
+        val gameHeight = if (wantSplit) height - companionHeight else ViewGroup.LayoutParams.MATCH_PARENT
+        place(gameView, gameHeight, Gravity.TOP)
+        touchController?.let { place(it, gameHeight, Gravity.TOP) }
+        if (overlay != null) {
+            place(overlay, if (wantSplit) companionHeight else ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM)
+            overlay.docked = wantSplit
+            quickMenu?.onShowCompanion = if (wantSplit) null else ::showCompanion
+        }
+    }
+
+    private fun place(view: View, height: Int, gravity: Int) {
+        val params = view.layoutParams as FrameLayout.LayoutParams
+        if (params.height == height && params.gravity == gravity) return
+        params.height = height
+        params.gravity = gravity
+        view.layoutParams = params
     }
 
     /** The overlay's hotkey: up when hidden, away when up. Nothing to do when the companion has a screen of its own. */
@@ -530,7 +591,7 @@ class PlayerActivity : Activity() {
     /** Pauses the game while the companion is up: it is read and tapped, the game can't be seen. */
     private fun showCompanion() {
         val overlay = companionOverlay ?: return
-        if (overlay.isShowing) return
+        if (overlay.isShowing || overlay.docked) return
         if (::input.isInitialized) input.releaseAll()
         // The companion sits under the touch controller in the view stack, so the controller steps aside.
         touchController?.visibility = View.GONE

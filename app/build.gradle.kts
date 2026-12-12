@@ -27,6 +27,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Test builds of the vertical split install beside the official app instead of replacing it.
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-vertical"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

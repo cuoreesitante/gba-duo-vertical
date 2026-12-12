@@ -35,12 +35,26 @@ internal class CompanionOverlay(
         setBackgroundColor(DIM)
         descendantFocusability = FOCUS_AFTER_DESCENDANTS
         isClickable = true
-        setOnClickListener { onDismiss() }
+        setOnClickListener { if (!docked) onDismiss() }
         visibility = View.GONE
         addView(screen)
     }
 
-    val isShowing: Boolean get() = visibility == View.VISIBLE
+    /**
+     * Docked: a tall one-screen device held upright, with the companion always up in its own part of the screen
+     * beside the game (split view) instead of over it. No dim and nothing to dismiss; the game keeps running.
+     */
+    var docked: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            setBackgroundColor(if (value) DOCKED_BACKGROUND else DIM)
+            if (!value) clearFocus()
+            visibility = if (value) View.VISIBLE else View.GONE
+        }
+
+    /** Up over the game, called up by the player: not when [docked], where it is part of the layout. */
+    val isShowing: Boolean get() = visibility == View.VISIBLE && !docked
 
     fun show() {
         visibility = View.VISIBLE
@@ -85,5 +99,6 @@ internal class CompanionOverlay(
         const val SCREEN_WIDTH = 1240f
         const val SCREEN_HEIGHT = 1080f
         const val DIM = 0xD9000000.toInt()
+        const val DOCKED_BACKGROUND = 0xFF000000.toInt()
     }
 }
