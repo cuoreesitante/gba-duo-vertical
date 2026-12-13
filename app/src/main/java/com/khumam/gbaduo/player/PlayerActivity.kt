@@ -136,7 +136,6 @@ class PlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         stallReports.start()
-        stallReports.noteCreated(savedInstanceState != null, resources.configuration)
         setContentView(R.layout.activity_player)
         hideSystemBars()
         keepClearOfCutout(findViewById<GameView>(R.id.game_view).parent as ViewGroup)
@@ -822,7 +821,6 @@ class PlayerActivity : Activity() {
 
     override fun onDestroy() {
         stallReports.stop()
-        stallReports.noteDestroyed(isChangingConfigurations, isFinishing)
         getSystemService(InputManager::class.java).unregisterInputDeviceListener(inputDevices)
         stopHardcoreObserver?.invoke()
         achievementPopups?.detach()

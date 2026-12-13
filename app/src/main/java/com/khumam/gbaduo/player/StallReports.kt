@@ -5,9 +5,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
-import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -42,36 +40,6 @@ class StallReports(private val activity: Activity) {
         running = false
     }
 
-    /**
-     * The game screen was created: says on screen (test builds) whether it is a recreation and, if so, what changed
-     * in the configuration since the last one, since every start re-reads the ROM.
-     */
-    fun noteCreated(recreated: Boolean, config: Configuration) {
-        if (!isTestBuild(activity)) return
-        val before = lastConfig
-        val changed = before?.let { describeDiff(it.diff(config)) }
-        val gap = lastDestroyedAt.takeIf { it > 0 }?.let { SystemClock.uptimeMillis() - it }
-        val note = when {
-            before == null -> null
-            recreated -> "Game screen recreated by Android after ${lastDestroyReason}; changed: ${changed ?: "nothing"}"
-            else -> "Game screen opened again (${gap ?: "?"} ms after the last closed, ${lastDestroyReason}); changed: ${changed ?: "nothing"}"
-        }
-        lastConfig = Configuration(config)
-        if (note != null) {
-            history.add("${stamp(System.currentTimeMillis())} $note")
-            Toast.makeText(activity, note, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    fun noteDestroyed(changingConfigurations: Boolean, finishing: Boolean) {
-        lastDestroyedAt = SystemClock.uptimeMillis()
-        lastDestroyReason = when {
-            changingConfigurations -> "a configuration change"
-            finishing -> "it was closed"
-            else -> "Android destroyed it"
-        }
-    }
-
     private fun watch() {
         val samples = StringBuilder()
         var stallStart = 0L
@@ -96,7 +64,7 @@ class StallReports(private val activity: Activity) {
                 }
             } else if (stallStart != 0L) {
                 val stalledFor = now - stallStart - PING_MS
-                val report = header("Stall of about $stalledFor ms") + historyText() + samples
+                val report = header("Stall of about $stalledFor ms") + samples
                 samples.setLength(0)
                 stallStart = 0L
                 main.post { share("GBADuo Vertical stall report", report) }
@@ -126,7 +94,7 @@ class StallReports(private val activity: Activity) {
             ?.firstOrNull { it.reason == ApplicationExitInfo.REASON_ANR && it.timestamp > seen } ?: return
         prefs.edit().putLong(KEY_SEEN, anr.timestamp).apply()
         val trace = runCatching { anr.traceInputStream?.bufferedReader()?.use { it.readText() } }.getOrNull() ?: return
-        val report = header("Android's trace of the hang at ${stamp(anr.timestamp)}: ${anr.description}") + historyText() + appBlocks(trace)
+        val report = header("Android's trace of the hang at ${stamp(anr.timestamp)}: ${anr.description}") + appBlocks(trace)
         main.postDelayed({ share("GBADuo Vertical hang trace", report) }, 1500)
     }
 
@@ -151,8 +119,6 @@ class StallReports(private val activity: Activity) {
         runCatching { activity.startActivity(Intent.createChooser(send, subject)) }
     }
 
-    private fun historyText() = if (history.isEmpty()) "" else "Game screen starts:\n" + history.joinToString("\n") + "\n\n"
-
     private fun stamp(at: Long) = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(at))
 
     private companion object {
@@ -162,30 +128,6 @@ class StallReports(private val activity: Activity) {
         const val MAX_SHARES = 2
         const val PREFS = "stall_reports"
         const val KEY_SEEN = "anr_seen"
-
-        // Across game-screen instances (one process).
-        @Volatile var lastConfig: Configuration? = null
-        @Volatile var lastDestroyedAt = 0L
-        @Volatile var lastDestroyReason = "nothing yet"
-        val history = java.util.Collections.synchronizedList(mutableListOf<String>())
-
-        private val CONFIG_NAMES = listOf(
-            ActivityInfo.CONFIG_MCC to "mcc", ActivityInfo.CONFIG_MNC to "mnc", ActivityInfo.CONFIG_LOCALE to "locale",
-            ActivityInfo.CONFIG_TOUCHSCREEN to "touchscreen", ActivityInfo.CONFIG_KEYBOARD to "keyboard",
-            ActivityInfo.CONFIG_KEYBOARD_HIDDEN to "keyboardHidden", ActivityInfo.CONFIG_NAVIGATION to "navigation",
-            ActivityInfo.CONFIG_ORIENTATION to "orientation", ActivityInfo.CONFIG_SCREEN_LAYOUT to "screenLayout",
-            ActivityInfo.CONFIG_UI_MODE to "uiMode", ActivityInfo.CONFIG_SCREEN_SIZE to "screenSize",
-            ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE to "smallestScreenSize", ActivityInfo.CONFIG_DENSITY to "density",
-            ActivityInfo.CONFIG_LAYOUT_DIRECTION to "layoutDirection", ActivityInfo.CONFIG_COLOR_MODE to "colorMode",
-            ActivityInfo.CONFIG_FONT_SCALE to "fontScale", ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT to "fontWeightAdjust",
-        )
-
-        fun describeDiff(diff: Int): String? {
-            if (diff == 0) return null
-            val names = CONFIG_NAMES.filter { diff and it.first != 0 }.map { it.second }
-            val rest = diff and CONFIG_NAMES.fold(0) { acc, p -> acc or p.first }.inv()
-            return (names + listOfNotNull(if (rest != 0) "0x" + Integer.toHexString(rest) else null)).joinToString(", ")
-        }
 
         fun isTestBuild(context: Context) = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     }
