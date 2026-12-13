@@ -278,24 +278,25 @@ class LibraryActivity : Activity() {
         Pixel.dp(this, 3f).toInt().let { edge -> findViewById<View>(R.id.game_list_box).setPadding(edge, edge, edge + listBox.shadow.toInt(), edge + listBox.shadow.toInt()) }
         // The four actions are pictures, not words; the words stay for screen readers.
         listOf(
-            Triple(R.id.split_play, Pixel.YELLOW, R.drawable.ic_play),
-            Triple(R.id.split_pack, Pixel.CREAM, R.drawable.ic_pack),
-            Triple(R.id.split_settings, Pixel.CREAM, R.drawable.ic_cog),
-            Triple(R.id.split_favorite, Pixel.CREAM, R.drawable.ic_heart),
-        ).forEach { (id, fill, picture) ->
+            Triple(R.id.split_play, Pixel.YELLOW, R.drawable.ic_play to R.string.caption_play),
+            Triple(R.id.split_pack, Pixel.CREAM, R.drawable.ic_pack to R.string.caption_pack),
+            Triple(R.id.split_settings, Pixel.CREAM, R.drawable.ic_cog to R.string.caption_game_settings),
+            Triple(R.id.split_favorite, Pixel.CREAM, R.drawable.ic_heart to R.string.caption_favorite),
+        ).forEach { (id, fill, look) ->
             findViewById<PixelButton>(id).apply {
                 style(fill)
-                iconify(this, picture)
-                minHeight = Pixel.dp(this@LibraryActivity, 40f).toInt()
+                iconify(this, look.first, look.second)
+                minHeight = Pixel.dp(this@LibraryActivity, 40f + CAPTION_DP).toInt()
                 if (compact) {
                     // Narrow column: four equal squares that fit, instead of thin slivers sharing what is left.
                     val size = Pixel.dp(this@LibraryActivity, SPLIT_ACTION_SIZE_DP).toInt()
-                    minHeight = size
+                    val tall = Pixel.dp(this@LibraryActivity, SPLIT_ACTION_SIZE_DP + CAPTION_DP).toInt()
+                    minHeight = tall
                     setMinWidth(0)
                     minimumWidth = 0
                     (layoutParams as LinearLayout.LayoutParams).apply {
-                        width = size
-                        height = size
+                        width = size + Pixel.dp(this@LibraryActivity, 10f).toInt()
+                        height = tall
                         weight = 0f
                         marginStart = if (id == R.id.split_play) 0 else Pixel.dp(this@LibraryActivity, 8f).toInt()
                     }
@@ -311,15 +312,19 @@ class LibraryActivity : Activity() {
         findViewById<PixelButton>(R.id.pack_button).style(Pixel.CREAM)
         findViewById<PixelButton>(R.id.game_settings_button).style(Pixel.CREAM)
         findViewById<PixelButton>(R.id.favorite_button).style(Pixel.CREAM)
-        listOf(R.id.play to R.drawable.ic_play, R.id.pack_button to R.drawable.ic_pack, R.id.game_settings_button to R.drawable.ic_cog, R.id.favorite_button to R.drawable.ic_heart)
-            .forEach { (id, picture) ->
+        listOf(
+            R.id.play to (R.drawable.ic_play to R.string.caption_play),
+            R.id.pack_button to (R.drawable.ic_pack to R.string.caption_pack),
+            R.id.game_settings_button to (R.drawable.ic_cog to R.string.caption_game_settings),
+            R.id.favorite_button to (R.drawable.ic_heart to R.string.caption_favorite),
+        ).forEach { (id, look) ->
                 findViewById<PixelButton>(id).apply {
-                    iconify(this, picture)
+                    iconify(this, look.first, look.second)
                     // All four are the same size: the play button is not wider than the rest.
-                    minHeight = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP).toInt()
+                    minHeight = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP + CAPTION_DP).toInt()
                     (layoutParams as LinearLayout.LayoutParams).apply {
                         width = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP + 20f).toInt()
-                        height = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP).toInt()
+                        height = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP + CAPTION_DP).toInt()
                         marginStart = if (id == R.id.play) 0 else Pixel.dp(this@LibraryActivity, 12f).toInt()
                     }
                     setMinWidth(0)
@@ -542,11 +547,16 @@ class LibraryActivity : Activity() {
         }
     }
 
-    /** Swaps [button]'s label for [picture]; the label stays as its description for screen readers. */
-    private fun iconify(button: PixelButton, picture: Int) {
+    /**
+     * Swaps [button]'s label for [picture] with a short [caption] under it (touch screens have no controller hints to
+     * go by); the full label stays as its description for screen readers.
+     */
+    private fun iconify(button: PixelButton, picture: Int, caption: Int) {
         button.contentDescription = button.text
         button.text = ""
         button.icon = getDrawable(picture)
+        button.iconSizePx = Pixel.dp(this, 20f).toInt()
+        button.caption = getString(caption).uppercase()
     }
 
     private fun renderFavorite(entry: RomEntry) {
@@ -940,6 +950,8 @@ class LibraryActivity : Activity() {
         private const val BLINK_MS = 530L
         private const val SHELF_DEBOUNCE_MS = 120L
         private const val ACTION_SIZE_DP = 44f
+        /** Extra height for the word under each action button's picture. */
+        private const val CAPTION_DP = 14f
         private const val TAG_HEIGHT_DP = 26f
         private const val TAG_MIN_WIDTH_DP = 58f
         private const val SPLIT_ACTION_SIZE_DP = 42f

@@ -69,6 +69,18 @@ class PixelButton @JvmOverloads constructor(
         }
     var iconSizePx = Pixel.dp(context, 24f).toInt()
 
+    /** A short word under [icon], so a picture button still says what it does on a touch screen. */
+    var caption: String? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+    private val captionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Fonts.display(context, bold = true)
+        letterSpacing = 0.04f
+        textAlign = Paint.Align.CENTER
+    }
+
     /** Degrees the icon is turned about its centre, so a button can show something in progress. */
     var iconRotation = 0f
         set(value) {
@@ -82,8 +94,27 @@ class PixelButton @JvmOverloads constructor(
         // The face is the bounds minus the hard shadow on the right and bottom.
         val faceW = width - box.shadow
         val faceH = height - box.shadow
+        val words = caption
+        // With a caption: the picture and the word, one block centred on the face; the word shrinks to fit the width.
+        var captionPx = 0f
+        var gap = 0f
+        if (words != null) {
+            val scaled = resources.displayMetrics.scaledDensity
+            captionPx = 9f * scaled
+            captionPaint.textSize = captionPx
+            val room = faceW - Pixel.dp(context, 6f)
+            val wide = captionPaint.measureText(words)
+            if (wide > room) captionPx = maxOf(6f * scaled, captionPx * room / wide)
+            captionPaint.textSize = captionPx
+            gap = Pixel.dp(context, 4f)
+        }
+        val block = iconSizePx + gap + captionPx
         val left = ((faceW - iconSizePx) / 2).toInt()
-        val top = ((faceH - iconSizePx) / 2).toInt()
+        val top = ((faceH - block) / 2).toInt()
+        if (words != null) {
+            captionPaint.color = currentTextColor
+            canvas.drawText(words, faceW / 2, top + iconSizePx + gap + captionPx * 0.85f, captionPaint)
+        }
         picture.setBounds(left, top, left + iconSizePx, top + iconSizePx)
         picture.setTint(currentTextColor)
         val save = canvas.save()

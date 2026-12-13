@@ -180,6 +180,11 @@
     <string name="filter_packs">Packs</string>
     <string name="filter_recent">Recent</string>
     <string name="filter_favorites">Favorites</string>
+    <!-- Short words under the library's picture buttons (shrunk to fit if needed). -->
+    <string name="caption_play">Play</string>
+    <string name="caption_pack">Pack</string>
+    <string name="caption_game_settings">Options</string>
+    <string name="caption_favorite">Favorite</string>
     <string name="favorite_add">Favorite</string>
     <string name="favorite_remove">Unfavorite</string>
     <string name="hint_favorite">Favorite</string>
