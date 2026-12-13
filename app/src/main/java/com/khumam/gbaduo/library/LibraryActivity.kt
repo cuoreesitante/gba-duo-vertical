@@ -14,6 +14,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.KeyEvent
 import android.view.View
+import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -111,6 +112,9 @@ class LibraryActivity : Activity() {
     /** The Thor's bottom screen (~538dp wide) and other narrow windows get a tighter layout. */
     private val compact by lazy { resources.configuration.screenWidthDp < COMPACT_WIDTH_DP }
 
+    /** The wordmark and the readout / filter / view / settings buttons; see [fitTopBar]. */
+    private val topBar by lazy { findViewById<LinearLayout>(R.id.top_bar) }
+
     private val blink = Handler(Looper.getMainLooper())
     private val shelfPost = Runnable { launchClock() }
     private val motion by lazy { Pixel.motionEnabled(this) }
@@ -162,6 +166,7 @@ class LibraryActivity : Activity() {
         splitTitle = findViewById(R.id.split_title)
         pointer = findViewById(R.id.pointer)
         hud = findViewById(R.id.hud)
+        topBar.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or_, _ -> if (r - l != or_ - ol) v.post(::fitTopBar) }
         filterButton = findViewById(R.id.filter_button)
         viewButton = findViewById(R.id.view_button)
         empty = findViewById(R.id.empty)
@@ -192,7 +197,7 @@ class LibraryActivity : Activity() {
 
         findViewById<OutlineText>(R.id.wordmark).apply {
             text = getString(R.string.app_name).uppercase()
-            accentFrom = text.length - "DUO".length // GBA in purple, DUO in yellow
+            accentFrom = text.indexOf("DUO").takeIf { it >= 0 } ?: (text.length - "DUO".length) // GBA in purple, DUO on in yellow
             setTextSizeSp(if (compact) 22f else 30f)
         }
         gameTitle.apply {
@@ -207,7 +212,7 @@ class LibraryActivity : Activity() {
         }
         if (compact) {
             val gutter = Pixel.dp(this, 16f).toInt()
-            (hud.parent as View).setPadding(gutter, (hud.parent as View).paddingTop, gutter, 0)
+            topBar.setPadding(gutter, topBar.paddingTop, gutter, 0)
             (hud.layoutParams as LinearLayout.LayoutParams).marginEnd = Pixel.dp(this, 10f).toInt()
             info.setPadding(gutter, 0, gutter, 0)
             findViewById<View>(R.id.hints_bar).setPadding(gutter, 0, gutter, 0)
@@ -652,12 +657,41 @@ class LibraryActivity : Activity() {
         }
         cell(getString(R.string.hud_games), entries.size)
         // The filter and view buttons share the top bar, so per-platform counts need a wide screen.
-        if (resources.configuration.screenWidthDp < WIDE_HUD_DP) { hud.text = sb; return }
+        if (resources.configuration.screenWidthDp < WIDE_HUD_DP) {
+            hud.text = sb
+            topBar.post(::fitTopBar)
+            return
+        }
         for (p in Platform.entries) {
             val n = entries.count { it.platform == p }
             if (n > 0) cell(p.label, n)
         }
         hud.text = sb
+        topBar.post(::fitTopBar)
+    }
+
+    /**
+     * One row when it all fits. On a screen too narrow for that (a phone or tablet held upright) the buttons get a row
+     * of their own under the wordmark, and if even that row is too wide the games readout steps aside (the hints bar
+     * at the bottom counts the games too), so Settings is never pushed off the edge.
+     */
+    private fun fitTopBar() {
+        if (isFinishing || isDestroyed) return
+        val available = topBar.width - topBar.paddingLeft - topBar.paddingRight
+        if (available <= 0) return
+        val wordmark = findViewById<View>(R.id.wordmark)
+        val buttons = findViewById<LinearLayout>(R.id.top_buttons)
+        val any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        hud.visibility = View.VISIBLE
+        wordmark.measure(any, any)
+        buttons.measure(any, any)
+        val oneRow = wordmark.measuredWidth + Pixel.dp(this, 16f) + buttons.measuredWidth <= available
+        if (!oneRow && buttons.measuredWidth > available) hud.visibility = View.GONE
+        topBar.orientation = if (oneRow) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        topBar.gravity = if (oneRow) Gravity.CENTER_VERTICAL else Gravity.START
+        findViewById<View>(R.id.top_spacer).visibility = if (oneRow) View.VISIBLE else View.GONE
+        (buttons.layoutParams as LinearLayout.LayoutParams).topMargin = if (oneRow) 0 else Pixel.dp(this, 10f).toInt()
+        buttons.requestLayout()
     }
 
     /** Bottom strip: the buttons that do something right now; keys in yellow. */

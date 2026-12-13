@@ -28,9 +28,11 @@ Needs Android 11 or newer on a 64-bit ARM device.
 
 ## Install
 
-There's no release yet. To try it, build a test version from source (below) and install the APK on your device. If Android asks, allow your browser or file manager to install apps.
+1. On your device, open the [Releases page](https://github.com/cuoreesitante/gba-duo-vertical/releases) and download the newest `GBADuo-Vertical-<version>.apk`.
+2. Open it. If Android asks, allow your browser or file manager to install apps.
+3. Open **GBADuo Vertical** and tap **+** to add a ROM folder. Every `.gba`, `.gbc` and `.gb` file in it shows up in your library.
 
-The test build installs as a separate app, **GBADuo Vertical**, so it sits beside GBADuo instead of replacing it. It keeps its own library and saves, so add your ROM folder again the first time you open it.
+GBADuo Vertical installs as its own app, beside GBADuo instead of replacing it, and keeps its own library and saves. Releases are test builds for now: if a new one won't install over the old one, uninstall GBADuo Vertical first (set **Settings > Save folder** beforehand to keep your saves).
 
 **No games are included.** Use your own legally dumped ROMs.
 

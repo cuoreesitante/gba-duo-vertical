@@ -16,6 +16,8 @@ import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
+import android.view.WindowInsetsController
+import android.view.WindowInsets
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.view.View
@@ -135,15 +137,9 @@ class PlayerActivity : Activity() {
         super.onCreate(savedInstanceState)
         stallReports.start()
         stallReports.noteCreated(savedInstanceState != null, resources.configuration)
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_FULLSCREEN
-            )
         setContentView(R.layout.activity_player)
+        hideSystemBars()
+        keepClearOfCutout(findViewById<GameView>(R.id.game_view).parent as ViewGroup)
         allowPortraitOnOneScreen()
         // RetroAchievements: logs in with the stored token (if any) and shows popups over the game.
         RetroAchievements.init(this)
@@ -573,6 +569,38 @@ class PlayerActivity : Activity() {
     }
 
     /**
+     * Full screen: the status and navigation bars hidden, and a swipe in from the edge shows them for a moment. The old
+     * systemUiVisibility flags did this once and no longer hold on newer Android (the bars stayed over the game).
+     */
+    private fun hideSystemBars() {
+        window.setDecorFitsSystemWindows(false)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.insetsController?.let { controller ->
+            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsets.Type.systemBars())
+        }
+    }
+
+    /**
+     * The game, strip and companion stay out of a camera cutout (the bars, hidden, take no room). The black background
+     * fills the cutout's edge.
+     */
+    private fun keepClearOfCutout(root: ViewGroup) {
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
+            if (view.paddingLeft != cutout.left || view.paddingTop != cutout.top ||
+                view.paddingRight != cutout.right || view.paddingBottom != cutout.bottom
+            ) {
+                view.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom)
+                view.post(::applySplitLayout)
+            }
+            insets
+        }
+    }
+
+    /**
      * The game is locked to landscape for the Thor. With no second screen it may turn (as the player's rotation
      * setting allows), so a tablet held upright gets the split view.
      */
@@ -593,9 +621,9 @@ class PlayerActivity : Activity() {
         if (isFinishing || isDestroyed) return
         val gameView = findViewById<GameView>(R.id.game_view)
         val root = gameView.parent as ViewGroup
-        val width = root.width
-        val height = root.height
-        if (width == 0 || height == 0) return
+        val width = root.width - root.paddingLeft - root.paddingRight
+        val height = root.height - root.paddingTop - root.paddingBottom
+        if (width <= 0 || height <= 0) return
         val overlay = companionOverlay
         val wantSplit = overlay != null && SplitLayout.applies(width, height)
         if (wantSplit && !split) hideCompanion()   // the floating overlay goes away before docking
@@ -738,6 +766,8 @@ class PlayerActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // Back from a dialog, the share sheet or a swipe that showed the bars: full screen again.
+        if (hasFocus) hideSystemBars()
         // A key released after focus moved elsewhere would never reach us and stay held.
         if (!hasFocus && ::input.isInitialized) input.releaseAll()
     }

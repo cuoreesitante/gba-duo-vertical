@@ -1,8 +1,11 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="AppTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
         <item name="android:statusBarColor">@color/background</item>
         <item name="android:navigationBarColor">@color/background</item>
+        <!-- Menus keep the status and navigation bars as their own strips (in the colors above) instead of being drawn
+             under them, which Android 15+ does by default. The game screen hides the bars itself (PlayerActivity). -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
         <item name="colorPrimary">@color/accent</item>
         <item name="colorPrimaryDark">@color/background</item>
         <item name="colorSecondary">@color/accent</item>
