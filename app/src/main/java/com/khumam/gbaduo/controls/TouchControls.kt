@@ -62,6 +62,8 @@ class TouchLayout(
     val height: Float,
     density: Float,
     private val positions: Map<TouchButton, TouchPosition> = emptyMap(),
+    /** Face-button radius in px; null for [faceRadius] of the height. */
+    radius: Float? = null,
 ) {
 
     /** A round button. */
@@ -80,7 +82,7 @@ class TouchLayout(
 
     val margin = 20f * density
     /** Face-button radius. */
-    val r = (height * 0.075f).coerceIn(26f * density, 40f * density)
+    val r = radius ?: faceRadius(height, density)
 
     /** D-pad: centre and half the cross's span. */
     val dpadR = r * 2.3f
@@ -192,6 +194,9 @@ class TouchLayout(
         /** Not a GBA key: the button that opens the quick menu. */
         const val MENU = 1 shl 16
         const val GAME_BITS = 0x3FF
+
+        /** Face-button radius on a screen (or strip) [height] px tall; [density] is px per dp. */
+        fun faceRadius(height: Float, density: Float): Float = (height * 0.075f).coerceIn(26f * density, 40f * density)
 
         private const val ROUND_SLOP = 1.25f
         private const val DPAD_REACH = 1.3f

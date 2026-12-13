@@ -1,26 +1,27 @@
 package com.khumam.gbaduo.companion
 
 /**
- * Split view on a one-screen device held upright: the game on top, the companion docked below it.
+ * Split view on a one-screen device held upright: from the top, the game, the touch control strip (none while a
+ * controller is connected) and the companion.
  *
- * Packs are laid out for the Thor's second screen (1240 x 1080), so the companion gets that shape at the
- * screen's full width when it fits, and the game takes the rest. Neither part gets less than
- * [MIN_SHARE] of the height.
+ * The game gets the GBA's 3:2 at the screen's full width, but never more than [MAX_GAME_SHARE] of what the strip
+ * leaves; the companion takes the rest and scales its pack into it.
  */
 object SplitLayout {
 
-    private const val PACK_WIDTH = 1240
-    private const val PACK_HEIGHT = 1080
-    private const val MIN_SHARE = 0.4f
+    private const val MAX_GAME_SHARE = 0.55f
+
+    /** Heights, in px, from the top: game, control strip, companion. */
+    data class Parts(val game: Int, val strip: Int, val companion: Int)
 
     /** Split only when the screen is taller than it is wide. */
     fun applies(width: Int, height: Int): Boolean = width > 0 && height > width
 
-    /** The companion's height, in px, on a screen of [width] x [height]; the game gets the rest. */
-    fun companionHeight(width: Int, height: Int): Int {
-        val ideal = width.toLong() * PACK_HEIGHT / PACK_WIDTH
-        val min = (height * MIN_SHARE).toInt()
-        val max = height - min
-        return ideal.toInt().coerceIn(min, max)
+    /** The parts of a [width] x [height] px screen, with a control strip of [strip] px (0 for none). */
+    fun parts(width: Int, height: Int, strip: Int): Parts {
+        val stripHeight = strip.coerceIn(0, height / 3)
+        val available = height - stripHeight
+        val game = minOf(width.toLong() * 2 / 3, (available * MAX_GAME_SHARE).toLong()).toInt()
+        return Parts(game, stripHeight, available - game)
     }
 }

@@ -1,5 +1,6 @@
 package com.khumam.gbaduo.companion
 
+import com.khumam.gbaduo.companion.SplitLayout.Parts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,16 +17,24 @@ class SplitLayoutTest {
     }
 
     @Test
-    fun theCompanionGetsThePackShapeAtFullWidthWhenItFits() {
-        // A 2560 x 1600 tablet held upright: 1600 * 1080 / 1240 = 1393, the game keeps 1167 (room for 1600 x 1067).
-        assertEquals(1393, SplitLayout.companionHeight(width = 1600, height = 2560))
+    fun aTabletGivesTheGameFullWidthThreeByTwoAndTheCompanionTheRest() {
+        // 2560 x 1600 held upright, with a 383 px strip: the game is 1600 x 1067.
+        assertEquals(Parts(game = 1066, strip = 383, companion = 1111), SplitLayout.parts(width = 1600, height = 2560, strip = 383))
     }
 
     @Test
-    fun neitherPartGetsLessThanTwoFifthsOfTheHeight() {
-        // A narrow phone: the pack shape would be too short, so the companion gets the minimum.
-        assertEquals(960, SplitLayout.companionHeight(width = 1080, height = 2400))
-        // A squarish screen: the pack shape would crowd the game out, so the game keeps its minimum.
-        assertEquals(840, SplitLayout.companionHeight(width = 1300, height = 1400))
+    fun withoutAStripTheCompanionGetsItsSpace() {
+        assertEquals(Parts(game = 1066, strip = 0, companion = 1494), SplitLayout.parts(width = 1600, height = 2560, strip = 0))
+    }
+
+    @Test
+    fun onAWiderScreenTheGameIsCappedSoTheCompanionKeepsRoom() {
+        // A Fold 8 held upright (1848 x 2448): 3:2 would be 1232 tall, capped at 55% of what the strip leaves.
+        assertEquals(Parts(game = 1126, strip = 400, companion = 922), SplitLayout.parts(width = 1848, height = 2448, strip = 400))
+    }
+
+    @Test
+    fun theStripNeverTakesMoreThanAThird() {
+        assertEquals(800, SplitLayout.parts(width = 1600, height = 2400, strip = 5000).strip)
     }
 }

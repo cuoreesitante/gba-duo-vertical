@@ -33,6 +33,7 @@ class TouchControllerView(
 
     var positions = positions
         private set
+    private var radius: Float? = null
     private var layout: TouchLayout? = null
     private val fingers = HashMap<Int, Int>()   // pointer id → bits under it
     private var held = 0
@@ -72,6 +73,16 @@ class TouchControllerView(
         rebuildLayout()
     }
 
+    /** Swaps the layout: the player's own for over the game, or [com.khumam.gbaduo.controls.TouchStrip]'s. */
+    fun usePositions(newPositions: Map<TouchButton, TouchPosition>, newRadius: Float? = null) {
+        if (positions == newPositions && radius == newRadius) return
+        positions = newPositions
+        radius = newRadius
+        drag = null
+        releaseAll()
+        rebuildLayout()
+    }
+
     fun resetPositions() {
         positions = emptyMap()
         drag = null
@@ -85,7 +96,7 @@ class TouchControllerView(
         previewScale = minOf(width.toFloat() / layoutWidth, height.toFloat() / layoutHeight)
         previewLeft = (width - layoutWidth * previewScale) / 2
         previewTop = (height - layoutHeight * previewScale) / 2
-        layout = TouchLayout(layoutWidth.toFloat(), layoutHeight.toFloat(), density, positions)
+        layout = TouchLayout(layoutWidth.toFloat(), layoutHeight.toFloat(), density, positions, radius)
         invalidate()
     }
 

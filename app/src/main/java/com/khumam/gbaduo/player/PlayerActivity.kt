@@ -12,6 +12,10 @@ import android.util.Log
 import android.view.KeyEvent
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.hardware.input.InputManager
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.view.View
@@ -37,6 +41,7 @@ import com.khumam.gbaduo.companion.CompanionPlacement
 import com.khumam.gbaduo.companion.CompanionPresentation
 import com.khumam.gbaduo.companion.CompanionSettings
 import com.khumam.gbaduo.companion.SplitLayout
+import com.khumam.gbaduo.controls.TouchStrip
 import com.khumam.gbaduo.companion.PackFingerprint
 import com.khumam.gbaduo.companion.PackManifest
 import com.khumam.gbaduo.companion.PackStore
@@ -93,6 +98,22 @@ class PlayerActivity : Activity() {
     /** Split view: a one-screen device held upright, game on top and companion docked below (see [applySplitLayout]). */
     private var split = false
 
+    /** Test builds: records where the main thread hangs (see [StallReports]). */
+    private val stallReports = StallReports(this)
+
+    /** One screen only: the game may turn, and the touch controller is there for the split view's strip. */
+    private var oneScreen = false
+
+    /** A controller (a gamepad) connected: the split view drops its touch strip. Watched while the game is open. */
+    private var gamepadConnected = false
+    /** The connected controllers' device ids: each change asks about its own device only, not every one again. */
+    private val gamepads = mutableSetOf<Int>()
+    private val inputDevices = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = setGamepad(deviceId, isGamepad(deviceId))
+        override fun onInputDeviceRemoved(deviceId: Int) = setGamepad(deviceId, false)
+        override fun onInputDeviceChanged(deviceId: Int) = setGamepad(deviceId, isGamepad(deviceId))
+    }
+
     /**
      * Whether this is Android's top resumed activity: the one on the top focused display,
      * which is where controller key events go. Not the same as [hasWindowFocus], which is
@@ -112,6 +133,8 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        stallReports.start()
+        stallReports.noteCreated(savedInstanceState != null, resources.configuration)
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -133,10 +156,19 @@ class PlayerActivity : Activity() {
             return
         }
 
-        // A zip is unpacked here: the core gets the ROM's own bytes either way.
-        val rom = runCatching {
-            contentResolver.openInputStream(Uri.parse(romUriString))?.use { RomArchive.readRom(romFileName, it) }
-        }.getOrNull()
+        // A zip is unpacked here: the core gets the ROM's own bytes either way. Off the main thread: unzipping a big ROM
+        // took over 10 s on a Galaxy Z Fold, and Android calls an app that long on its main thread "not responding".
+        Thread({
+            val loaded = runCatching {
+                contentResolver.openInputStream(Uri.parse(romUriString))?.use { RomArchive.readRom(romFileName, it) }
+                    ?.let { it to RomIndex.crc32Of(it.bytes) }
+            }.getOrNull()
+            runOnUiThread { if (!isFinishing && !isDestroyed) startGame(loaded?.first, loaded?.second ?: 0L, romFileName) }
+        }, "gbaduo-rom-load").start()
+    }
+
+    /** The rest of starting the game, once the ROM is read ([rom] null if it couldn't be). */
+    private fun startGame(rom: RomArchive.Rom?, crc32: Long, romFileName: String) {
         if (rom == null) {
             Toast.makeText(this, getString(R.string.load_failed, romFileName), Toast.LENGTH_SHORT).show()
             finish()
@@ -148,7 +180,6 @@ class PlayerActivity : Activity() {
         // Everything about this game lives in one folder keyed by platform + ROM CRC.
         // mGBA's own CRC32 is over the same bytes, so this matches NativeCore.crc32().
         val header = RomHeader.parse(rom.fileName, romBytes.copyOf(minOf(romBytes.size, RomHeader.SIZE)))
-        val crc32 = RomIndex.crc32Of(romBytes)
         GameMarksStore.setLastTitle(this, GameTitle.display(romFileName, header.title))   // the second screen's clock
         val storage = GameStorage.forGame(filesDir, header.platform, header.title, header.gameCode, crc32)
         LegacyMigration.migrate(filesDir, romFileName, crc32, storage)
@@ -203,7 +234,11 @@ class PlayerActivity : Activity() {
         emu.start()
         perfOverlay = PerfOverlayView(findViewById(android.R.id.content) as android.widget.FrameLayout, PerfOverlaySettings.default(this)) { emu.framesRun }
             .also { it.attach() }
-        if (TouchControlsSettings.enabled(this)) addTouchController(gameView)
+        // On one screen the controller is also the split view's strip, so it is there even with Touch controller off.
+        if (oneScreen || TouchControlsSettings.enabled(this)) addTouchController(gameView)
+        InputDevice.getDeviceIds().filterTo(gamepads, ::isGamepad)
+        gamepadConnected = gamepads.isNotEmpty()
+        getSystemService(InputManager::class.java).registerInputDeviceListener(inputDevices, Handler(Looper.getMainLooper()))
         // Turning the device resizes the screen without recreating the activity (configChanges): lay out again.
         (gameView.parent as ViewGroup).addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or_, ob ->
             if (r - l != or_ - ol || b - t != ob - ot) v.post(::applySplitLayout)
@@ -220,6 +255,7 @@ class PlayerActivity : Activity() {
             onKeys = { input.touchKeys = it }, onMenu = ::openQuickMenu)
         root.addView(view, root.indexOfChild(gameView) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         touchController = view
+        updateTouchControllerVisibility()
     }
 
     /** Wide view off, wide or extra wide for this game (from the companion screen's button), kept in the game's settings. */
@@ -503,6 +539,7 @@ class PlayerActivity : Activity() {
 
     /** Shared by this activity and the companion screen, so the game gets the controller whichever window has focus. */
     private fun handleKeyEvent(event: KeyEvent): Boolean {
+        if (!::input.isInitialized) return false   // the ROM is still loading
         val down = when (event.action) {
             KeyEvent.ACTION_DOWN -> true
             KeyEvent.ACTION_UP -> false
@@ -543,9 +580,8 @@ class PlayerActivity : Activity() {
         val displayManager = getSystemService(DisplayManager::class.java)
         val gameDisplay = display?.displayId ?: CompanionPlacement.MAIN_DISPLAY
         val presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).map { it.displayId }
-        if (CompanionPlacement.choose(gameDisplay, presentationDisplays) is CompanionPlacement.Target.Overlay) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        }
+        oneScreen = CompanionPlacement.choose(gameDisplay, presentationDisplays) is CompanionPlacement.Target.Overlay
+        if (oneScreen) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
     /**
@@ -564,21 +600,71 @@ class PlayerActivity : Activity() {
         val wantSplit = overlay != null && SplitLayout.applies(width, height)
         if (wantSplit && !split) hideCompanion()   // the floating overlay goes away before docking
         split = wantSplit
-        val companionHeight = if (wantSplit) SplitLayout.companionHeight(width, height) else 0
-        val gameHeight = if (wantSplit) height - companionHeight else ViewGroup.LayoutParams.MATCH_PARENT
-        place(gameView, gameHeight, Gravity.TOP)
-        touchController?.let { place(it, gameHeight, Gravity.TOP) }
-        if (overlay != null) {
-            place(overlay, if (wantSplit) companionHeight else ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM)
-            overlay.docked = wantSplit
-            quickMenu?.onShowCompanion = if (wantSplit) null else ::showCompanion
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val touch = touchController
+        if (wantSplit) {
+            val density = resources.displayMetrics.density
+            val strip = if (touch != null && !gamepadConnected) (TouchStrip.heightDp(width / density) * density).toInt() else 0
+            val parts = SplitLayout.parts(width, height, strip)
+            place(gameView, parts.game, 0, Gravity.TOP)
+            if (touch != null) {
+                place(touch, parts.strip, parts.game, Gravity.TOP)
+                if (parts.strip > 0) {
+                    val stripWidth = width.toFloat()
+                    val stripHeight = parts.strip.toFloat()
+                    touch.usePositions(
+                        TouchStrip.positions(stripWidth, stripHeight, density),
+                        TouchStrip.radius(stripWidth, stripHeight, density),
+                    )
+                }
+                touch.setBackgroundColor(STRIP_BACKGROUND)
+            }
+            place(overlay!!, parts.companion, 0, Gravity.BOTTOM)
+            overlay.docked = true
+        } else {
+            place(gameView, match, 0, Gravity.TOP)
+            if (touch != null) {
+                place(touch, match, 0, Gravity.TOP)
+                touch.usePositions(TouchControlsSettings.positions(this))
+                touch.background = null
+            }
+            if (overlay != null) {
+                place(overlay, match, 0, Gravity.BOTTOM)
+                overlay.docked = false
+            }
         }
+        if (overlay != null) quickMenu?.onShowCompanion = if (wantSplit) null else ::showCompanion
+        updateTouchControllerVisibility()
     }
 
-    private fun place(view: View, height: Int, gravity: Int) {
+    /**
+     * Split view: the strip, unless a controller is connected. Over the game: as Settings > Controller > Touch
+     * controller says, and stepped aside while the companion overlay is up.
+     */
+    private fun updateTouchControllerVisibility() {
+        val touch = touchController ?: return
+        val show = if (split) !gamepadConnected
+            else TouchControlsSettings.enabled(this) && companionOverlay?.isShowing != true
+        touch.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun setGamepad(deviceId: Int, isGamepad: Boolean) {
+        val changed = if (isGamepad) gamepads.add(deviceId) else gamepads.remove(deviceId)
+        if (!changed) return
+        gamepadConnected = gamepads.isNotEmpty()
+        applySplitLayout()
+    }
+
+    private fun isGamepad(deviceId: Int): Boolean {
+        val device = InputDevice.getDevice(deviceId) ?: return false
+        return !device.isVirtual && device.supportsSource(InputDevice.SOURCE_GAMEPAD)
+    }
+
+    private fun place(view: View, height: Int, top: Int, gravity: Int) {
         val params = view.layoutParams as FrameLayout.LayoutParams
-        if (params.height == height && params.gravity == gravity) return
+        if (params.height == height && params.topMargin == top && params.gravity == gravity) return
         params.height = height
+        params.topMargin = top
         params.gravity = gravity
         view.layoutParams = params
     }
@@ -604,7 +690,7 @@ class PlayerActivity : Activity() {
         val overlay = companionOverlay ?: return
         if (!overlay.isShowing) return
         overlay.hide()
-        touchController?.visibility = View.VISIBLE
+        updateTouchControllerVisibility()
         if (::input.isInitialized) input.releaseAll()
         emu.paused = !resumed
     }
@@ -705,6 +791,9 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stallReports.stop()
+        stallReports.noteDestroyed(isChangingConfigurations, isFinishing)
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(inputDevices)
         stopHardcoreObserver?.invoke()
         achievementPopups?.detach()
         playerNotes?.remove()
@@ -726,5 +815,7 @@ class PlayerActivity : Activity() {
         const val EXTRA_ROM_FILE_NAME = "rom_file_name"
         private const val FOCUS_CHECK_DELAY_MS = 400L
         private const val TEXT_ENTRY_FOCUS_DELAY_MS = 250L
+        /** Behind the split view's touch strip: the game's black, so the strip reads as part of the bezel. */
+        private const val STRIP_BACKGROUND = 0xFF101010.toInt()
     }
 }
