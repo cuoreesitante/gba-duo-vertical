@@ -51,6 +51,7 @@ internal class CompanionOverlay(
             setBackgroundColor(if (value) DOCKED_BACKGROUND else DIM)
             if (!value) clearFocus()
             visibility = if (value) View.VISIBLE else View.GONE
+            requestLayout()
         }
 
     /** Up over the game, called up by the player: not when [docked], where it is part of the layout. */
@@ -87,8 +88,11 @@ internal class CompanionOverlay(
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val scale = min(width.toFloat() / SCREEN_WIDTH, height.toFloat() / SCREEN_HEIGHT)
         (screen.layoutParams as LayoutParams).apply {
-            this.width = (SCREEN_WIDTH * scale).toInt()
-            this.height = (SCREEN_HEIGHT * scale).toInt()
+            // Docked (split view), the companion has a part of the screen to itself: it gets all of it, so the pack
+            // picks its layout closest to that shape and fills the rest with its own background (PackScreen.place).
+            // Over the game it keeps the Thor screen's shape, with the game dimmed around it.
+            this.width = if (docked) LayoutParams.MATCH_PARENT else (SCREEN_WIDTH * scale).toInt()
+            this.height = if (docked) LayoutParams.MATCH_PARENT else (SCREEN_HEIGHT * scale).toInt()
             gravity = android.view.Gravity.CENTER
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)

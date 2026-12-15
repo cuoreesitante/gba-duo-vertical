@@ -24,7 +24,7 @@ sealed interface CompanionCard {
 object CompanionCards {
 
     /**
-     * Installed packs, then web packs worth downloading, then Import. [installed] and [web] are
+     * Installed packs, web packs worth downloading, then Import. [installed] and [web] are
      * already filtered to the game. A web pack with a newer version replaces its installed card.
      */
     fun build(

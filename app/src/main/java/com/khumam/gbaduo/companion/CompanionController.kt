@@ -21,6 +21,7 @@ import com.khumam.gbaduo.companion.android.AndroidCompanionPlatform
 import com.khumam.gbaduo.companion.style.CssWarning
 import com.khumam.gbaduo.companion.tree.CompanionTree
 import com.khumam.gbaduo.companion.ui.CompanionScreen
+import com.khumam.gbaduo.i18n.PackText
 import java.io.File
 
 /**
@@ -107,6 +108,11 @@ class CompanionController(
         content = message(lines.joinToString("\n\n"))
     }
 
+    /** Hardcore mode keeps the assigned pack out (it can change the game): say so instead of its layout. */
+    fun showBlocked(packName: String) {
+        content = message(context.getString(R.string.companion_pack_hardcore, packName))
+    }
+
     /**
      * Call when a pack is assigned (or re-assigned). False if its layout couldn't
      * be loaded (the screen then explains why instead).
@@ -115,7 +121,7 @@ class CompanionController(
         packName = manifest.name
         packId = manifest.id
         content = runCatching {
-            val layout = LayoutParser.parseWithWarnings(File(packDir, manifest.layoutFile).readText())
+            val layout = PackText.forPack(manifest.id) { LayoutParser.parseWithWarnings(File(packDir, manifest.layoutFile).readText()) }
             logWarnings(manifest.layoutFile, layout.warnings)
             val styles = PackStyles.forPack(manifest, packDir)
             val builtIn = PackStyles.builtIn(context)

@@ -48,8 +48,8 @@ import java.util.concurrent.Executors
 
 /**
  * The second screen while the library is up. By default it shows the clock ([CompanionClockView]); the Companion pack
- * button brings up the packs for the selected game as a carousel: packs on the device, packs on the web, and a last
- * card to import one from a file. A applies the focused card straight away. B goes back to the clock, and so does
+ * button brings up the packs for the selected game as a carousel: no pack at all, packs on the device, packs on the web,
+ * and a last card to import one from a file. A applies the focused card straight away. B goes back to the clock, and so does
  * leaving the library for settings; a game starting closes the screen.
  */
 class CompanionShelfActivity : PixelPage() {
@@ -79,6 +79,8 @@ class CompanionShelfActivity : PixelPage() {
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var reloadButton: PixelButton
+    /** Takes the pack off the game. Lit like the "in use" tag while the game plays without one. */
+    private lateinit var noPackButton: PixelButton
     private lateinit var strip: LinearLayout
     private var spin: ValueAnimator? = null
     private var pulse: ValueAnimator? = null
@@ -94,7 +96,7 @@ class CompanionShelfActivity : PixelPage() {
         controllerHere = intent.getBooleanExtra(EXTRA_FOCUS, false)
         val packsDir = File(filesDir, "packs")
         source = CompanionPackSource(PackStore(packsDir), PackDownloader(UrlHttp(), packsDir, cacheDir), packsDir, BuildConfig.VERSION_NAME, cacheFile = File(cacheDir, "catalog.cache"))
-        page(getString(R.string.shelf_title), listOf("◀ ▶" to getString(R.string.shelf_hint_choose), "▲ ▼" to getString(R.string.shelf_hint_read), "A" to getString(R.string.shelf_hint_apply), "X" to getString(R.string.shelf_hint_reload)))
+        page(getString(R.string.shelf_title), listOf("◀ ▶" to getString(R.string.shelf_hint_choose), "▲ ▼" to getString(R.string.shelf_hint_read), "A" to getString(R.string.shelf_hint_apply), "Y" to getString(R.string.shelf_hint_no_pack), "X" to getString(R.string.shelf_hint_reload)))
         // The clock covers the whole page until the Companion pack button asks for the packs.
         clock = CompanionClockView(this)
         addContentView(clock, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -110,8 +112,8 @@ class CompanionShelfActivity : PixelPage() {
             clipToPadding = false
             addView(row)
         }
-        // The status strip: what state the list is in, and the one button that refreshes it. It is a tool for the list,
-        // so it sits beside the carousel and not in it.
+        // The status strip: what state the list is in, and the two tools for it (play without a pack, refresh). They
+        // act on the list, so they sit beside the carousel and not in it.
         statusDot = View(this).apply { background = ColorDrawable(Pixel.YELLOW) }
         statusText = TextView(this).apply {
             typeface = Fonts.display(this@CompanionShelfActivity)
@@ -120,19 +122,14 @@ class CompanionShelfActivity : PixelPage() {
             setTextColor(Pixel.ON_INK_SOFT)
             isSingleLine = true
         }
-        reloadButton = button("", Pixel.CREAM) { reloadAll() }.apply {
-            isFocusable = false // the controller reloads with X; this is for touch
-            contentDescription = getString(R.string.shelf_hint_reload)
-            icon = getDrawable(R.drawable.ic_reload)
-            iconSizePx = dp(20)
-            minHeight = dp(36)
-            setMinWidth(dp(44))
-            minimumWidth = dp(44)
-        }
+        reloadButton = stripButton(R.drawable.ic_reload, R.string.shelf_hint_reload) { reloadAll() }
+        noPackButton = stripButton(R.drawable.ic_pack_off, R.string.no_companion_pack) { playWithoutPack() }
+            .apply { visibility = View.GONE } // until the list says there is something to take off
         strip = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(statusDot, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(10) })
             addView(statusText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(noPackButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
             addView(reloadButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         content.addView(strip, spaced(0))
@@ -173,6 +170,17 @@ class CompanionShelfActivity : PixelPage() {
         alive = true
         // Opened by hovering, not by the Companion pack button: the launch moved the controller here, take it back.
         if (!intent.getBooleanExtra(EXTRA_FOCUS, false)) row.post { returnToLibrary() }
+    }
+
+    /** A small icon button for the status strip. Touch only: each has its own controller button. */
+    private fun stripButton(iconRes: Int, label: Int, onClick: () -> Unit) = button("", Pixel.CREAM, onClick).apply {
+        isFocusable = false
+        contentDescription = getString(label)
+        icon = getDrawable(iconRes)
+        iconSizePx = dp(20)
+        minHeight = dp(36)
+        setMinWidth(dp(44))
+        minimumWidth = dp(44)
     }
 
     private val closer = object : BroadcastReceiver() {
@@ -245,6 +253,11 @@ class CompanionShelfActivity : PixelPage() {
         }
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_X) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) reloadAll()
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+            // Not under the clock: a choice must not change on a screen that doesn't show it.
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && clock.visibility != View.VISIBLE) playWithoutPack()
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -328,6 +341,7 @@ class CompanionShelfActivity : PixelPage() {
             runOnUiThread {
                 if (isDestroyed || !generation.isCurrent(token)) return@runOnUiThread
                 showStatus(cards, info)
+                showNoPack(game) // not part of render: the same cards can come with another choice
                 render(cards, focus)
             }
         }
@@ -335,7 +349,7 @@ class CompanionShelfActivity : PixelPage() {
 
     /** The strip's line: how many packs and how fresh the list is, or that the web could not be reached. */
     private fun showStatus(cards: List<CompanionCard>, info: CatalogInfo) {
-        packCount = cards.count { it !is CompanionCard.Import }
+        packCount = cards.count { it is CompanionCard.Installed || it is CompanionCard.Web }
         if (info.offline) {
             val text = getString(if (info.updatedAt != null) R.string.shelf_status_offline_saved else R.string.shelf_status_offline_none)
             setStatus(text.uppercase(), Pixel.PINK, loading = false)
@@ -345,6 +359,21 @@ class CompanionShelfActivity : PixelPage() {
         else resources.getQuantityString(R.plurals.shelf_status_packs, packCount, packCount)
         val age = info.updatedAt?.let { ageText(AgeLabel.of(System.currentTimeMillis() - it)) }
         setStatus(listOfNotNull(count, age).joinToString(" · ").uppercase(), Pixel.MINT, loading = false)
+    }
+
+    /** The no-pack button: there while there is a pack to choose instead or one to take off, lit while none is on. */
+    private fun showNoPack(game: GameStorage) {
+        val none = game.packId == null
+        noPackButton.visibility = if (none && packCount == 0) View.GONE else View.VISIBLE
+        noPackButton.isActivated = none
+        noPackButton.style(if (none) Pixel.YELLOW else Pixel.CREAM)
+    }
+
+    private fun playWithoutPack() {
+        val game = storage ?: return
+        if (noPackButton.visibility != View.VISIBLE) return
+        assign(game, null)
+        toast(getString(R.string.shelf_no_pack_hint)) // an icon alone doesn't say what happened
     }
 
     private fun ageText(age: AgeLabel) = when (age) {
@@ -383,6 +412,7 @@ class CompanionShelfActivity : PixelPage() {
     }
 
     private fun render(cards: List<CompanionCard>, focus: Boolean) {
+        // The pack in use has the cursor, else the first card.
         val targetCard = cards.firstOrNull { it is CompanionCard.Installed && it.assigned } ?: cards.firstOrNull()
         if (cards == shown) {
             syncBusyCovers()
@@ -455,7 +485,8 @@ class CompanionShelfActivity : PixelPage() {
             setTextColor(Pixel.ON_INK_SOFT)
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overviewOf(card)?.let { addOverview(picture, it) }
-        if (card is CompanionCard.Installed && card.assigned) picture.addView(inUseLabel(), FrameLayout.LayoutParams(
+        val inUse = card is CompanionCard.Installed && card.assigned
+        if (inUse) picture.addView(inUseLabel(), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START,
         ).apply { setMargins(dp(8), dp(8), 0, 0) })
         return picture
@@ -647,7 +678,7 @@ class CompanionShelfActivity : PixelPage() {
         }
         if (region == null) return applyConfirmed(card)
         // Same checks as applyConfirmed makes, before the warning: no point warning about a pack that won't be used.
-        if (region.second && HardcoreMode.enabled(this)) return toast(getString(R.string.pack_read_only_hardcore))
+        if (region.second && HardcoreMode.enabled(this)) return toast(getString(R.string.pack_blocked_hardcore))
         val message = getString(R.string.pack_region_message, region.first.joinToString(", "), gameCode) +
             if (region.second) getString(R.string.pack_region_message_writes) else ""
         AlertDialog.Builder(this)
@@ -662,11 +693,11 @@ class CompanionShelfActivity : PixelPage() {
         val game = storage ?: return
         when (card) {
             is CompanionCard.Installed -> {
-                if (card.pack.canWriteMemory && HardcoreMode.enabled(this)) return toast(getString(R.string.pack_read_only_hardcore))
+                if (card.pack.canWriteMemory && HardcoreMode.enabled(this)) return toast(getString(R.string.pack_blocked_hardcore))
                 assign(game, source.resolve(card))
             }
             is CompanionCard.Web -> {
-                if (card.pack.canModifyGame && HardcoreMode.enabled(this)) return toast(getString(R.string.pack_read_only_hardcore))
+                if (card.pack.canModifyGame && HardcoreMode.enabled(this)) return toast(getString(R.string.pack_blocked_hardcore))
                 val key = busyKey(card) ?: return
                 // Already downloading (for this game or another one the pack covers): this game just joins the wait.
                 val first = synchronized(waiting) {
@@ -691,7 +722,9 @@ class CompanionShelfActivity : PixelPage() {
         }
     }
 
-    private fun assign(game: GameStorage, packId: String) {
+    private fun assign(game: GameStorage, packId: String?) {
+        // The newest choice wins: a download still running for this game no longer gives it its pack.
+        synchronized(waiting) { waiting.values.forEach { games -> games.removeAll { it.dir == game.dir } } }
         game.packId = packId
         reload(game, focus = true)
     }

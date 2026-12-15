@@ -8,6 +8,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.khumam.gbaduo.BuildConfig
 import com.khumam.gbaduo.R
 import com.khumam.gbaduo.achievements.HardcoreMode
 import com.khumam.gbaduo.achievements.RetroAchievements
@@ -37,7 +38,7 @@ class RetroAchievementsActivity : PixelPage() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RetroAchievements.init(this)
-        page(getString(R.string.ra_title), hints = listOf("▲ ▼" to "Choose", "A" to "Select", "B" to "Back"))
+        page(getString(R.string.ra_title), hints = listOf("▲ ▼" to getString(R.string.hint_choose), "A" to getString(R.string.hint_select), "B" to getString(R.string.hint_back)))
         note(getString(R.string.ra_intro), top = 0)
 
         // Logged in: who and how many points, and log out.
@@ -70,7 +71,7 @@ class RetroAchievementsActivity : PixelPage() {
         hardcoreSummary = menuCard(R.drawable.ic_trophy, Pixel.CORAL, getString(R.string.hardcore_title), "") { toggleHardcore() }.second
         renderHardcore()
         note(getString(R.string.hardcore_rules), top = 6)
-        note(getString(R.string.ra_softcore), top = 8)
+        if (!BuildConfig.RA_HARDCORE_APPROVED) note(getString(R.string.ra_softcore), top = 8)
         note(getString(R.string.ra_privacy), top = 8)
 
         username.setText(RetroAchievements.storedUsername.orEmpty())

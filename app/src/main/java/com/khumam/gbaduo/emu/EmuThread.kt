@@ -2,6 +2,7 @@ package com.khumam.gbaduo.emu
 
 import android.os.Process
 import android.util.Log
+import com.khumam.gbaduo.achievements.AchievementList
 import com.khumam.gbaduo.achievements.RetroAchievements
 import com.khumam.gbaduo.cheats.GameCheats
 import com.khumam.gbaduo.companion.CompanionSnapshot
@@ -32,10 +33,20 @@ class EmuThread(
 
     @Volatile private var running = false
     @Volatile var paused = false
+
+    /** The game left the foreground: it stops at once, without asking [PauseGate]. */
+    @Volatile var away = false
     @Volatile var ffMultiplier = 2
 
-    /** Hardcore mode: no fast-forward, no save or load states, no writes to the game. Set before [start]. */
+    /** While rewinding, how many frames back each shown frame steps (1 is real time). */
+    @Volatile var rewindMultiplier = 1
+
+    /** Hardcore mode: no fast-forward, no rewind, no save or load states, no writes to the game. Set before [start]. */
     @Volatile var hardcore = false
+
+    /** Keep a rewind history ([REWIND_FRAMES]) so holding the rewind key goes back in time. Set before [start]. */
+    @Volatile var rewindEnabled = false
+    private var rewindOn = false
     @Volatile private var cheatLockRequested = false
     private var cheatLockApplied = false
 
@@ -185,7 +196,7 @@ class EmuThread(
         loaded = loadCore()
         if (!loaded) return
         saveSeen = saveFile.length() to saveFile.lastModified()
-        RetroAchievements.gameStarted()
+        RetroAchievements.gameStarted(hardcore, File(saveFile.parentFile, AchievementList.FILE_NAME))
 
         gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
         gameView.frameBuffer = NativeCore.videoBuffer()
@@ -193,13 +204,17 @@ class EmuThread(
         running = true
         loadAutoState()
         if (!enforceCheatLock()) applyCheats()
+        rewindOn = rewindEnabled && !hardcore
+        if (rewindOn) NativeCore.setRewind(REWIND_FRAMES)
 
         var nextFrameAt = System.nanoTime()
         var audioPaused = false
+        val pauseGate = PauseGate(RetroAchievements::canPause)
+        var wasRewinding = false
         while (running) {
             enforceCheatLock()
             if (autoSaveRequested) writeAutoState()
-            if (paused) {
+            if (away || pauseGate.pauseNow(paused)) {
                 if (!audioPaused) {
                     audioPaused = true
                     audioOut.pause() // what is queued waits for the game instead of playing on after it stopped
@@ -213,17 +228,40 @@ class EmuThread(
             }
             if (audioPaused) {
                 audioPaused = false
-                audioOut.resume()
+                if (!wasRewinding) audioOut.resume() // still rewinding: the speaker stays quiet until it ends
             }
             servicePendingStateRequest()
 
+            // Rewinding plays each earlier frame forward again; its sound is that frame's, so it is dropped.
+            val rewinding = rewindOn && input.rewind()
+            if (rewinding != wasRewinding) {
+                wasRewinding = rewinding
+                if (rewinding) {
+                    audioOut.pause()
+                } else {
+                    audioOut.resume()
+                    RetroAchievements.timeJumped()
+                }
+            }
             val fastForward = input.fastForward()
-            val speed = if (fastForward && !hardcore) ffMultiplier.coerceAtLeast(2) else 1
+            val speed = if (fastForward && !hardcore && !rewinding) ffMultiplier.coerceAtLeast(2) else 1
 
             applyWide()
             applyLighting()
             repeat(speed) {
                 enforceCheatLock()
+                if (rewinding) {
+                    // Back to where an earlier frame started, then run it: the picture is [rewindMultiplier] frames
+                    // earlier. With no history left the game holds still on its oldest frame.
+                    var stepped = false
+                    repeat(rewindMultiplier.coerceIn(1, MAX_REWIND_SPEED)) { if (NativeCore.rewindStep()) stepped = true }
+                    if (!stepped) return@repeat
+                    NativeCore.runFrame(input.keys(), false)
+                    framesRun++
+                    audioOut.discard()
+                    return@repeat
+                }
+                if (rewindOn) NativeCore.rewindPush()
                 val allowPackConfirm = GameScriptAccess.mayWrite(GameScriptAccess.effective(writeAccess, hardcore))
                 NativeCore.runFrame(input.keys(), allowPackConfirm)
                 framesRun++
@@ -231,6 +269,7 @@ class EmuThread(
                 RetroAchievements.frame()
                 audioOut.pump(speed)
             }
+            if (rewinding) RetroAchievements.paused() // replayed frames are not new progress
             if (lightingRequested) {
                 NativeCore.layerWorld(world)
                 gameView.setWorld(world[0], world[1])
@@ -600,6 +639,7 @@ class EmuThread(
         val ok = if (save) NativeCore.saveState(path) else NativeCore.loadState(path)
         lastStateResult = ok
         if (save && ok) onSaveDataChanged?.invoke()
+        if (!save && ok) RetroAchievements.timeJumped()
         request.onDone?.invoke(ok)
     }
 
@@ -612,6 +652,11 @@ class EmuThread(
 
         /** About every 3 seconds. */
         const val SAVE_CHECK_FRAMES = 180
+
+        /** How far back rewind goes: one state per frame, about 15 seconds. */
+        const val REWIND_FRAMES = 900
+
+        const val MAX_REWIND_SPEED = 4
 
         /** Four times a second: the pack's look follows the place (indoors, a cave) without a call every frame. */
         const val LOOK_EVERY_FRAMES = 15

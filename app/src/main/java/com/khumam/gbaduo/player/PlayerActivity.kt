@@ -142,7 +142,7 @@ class PlayerActivity : Activity() {
         allowPortraitOnOneScreen()
         // RetroAchievements: logs in with the stored token (if any) and shows popups over the game.
         RetroAchievements.init(this)
-        achievementPopups = AchievementPopups(findViewById(android.R.id.content) as android.widget.FrameLayout).also { it.attach() }
+        achievementPopups = AchievementPopups(findViewById(android.R.id.content) as android.widget.FrameLayout, hardcore).also { it.attach() }
 
         val romUriString = intent.getStringExtra(EXTRA_ROM_URI)
         val romFileName = intent.getStringExtra(EXTRA_ROM_FILE_NAME)
@@ -192,7 +192,8 @@ class PlayerActivity : Activity() {
             mirror.syncIn()
         }
 
-        input = InputMapper(ControlPrefs.load(this))
+        val controls = ControlPrefs.load(this)
+        input = InputMapper(controls)
         audioOut = AudioOut()
         val gameView = findViewById<GameView>(R.id.game_view)
         gameView.setShader(savedShader)
@@ -206,6 +207,8 @@ class PlayerActivity : Activity() {
         val cheatAccess = HardcoreMode.cheatAccess(this)
         emu = EmuThread(romBytes, storage.saveFile.absolutePath, gameView, audioOut, input, cheatAccess.generation)
         emu.hardcore = hardcore
+        // No history to keep (and no cost) when no key can rewind.
+        emu.rewindEnabled = controls.actions.containsKey(HotkeyAction.REWIND)
         stopHardcoreObserver = HardcoreMode.observe(this) { enabled -> if (enabled) emu.requestCheatLock() }
         if (cheatAccess.blocked || HardcoreMode.cheatAccess(this) != cheatAccess) emu.requestCheatLock()
         emu.onCheatsRejected = {
@@ -293,10 +296,12 @@ class PlayerActivity : Activity() {
                         initialIntegerScaling = ScaleSettings.integer(this@PlayerActivity),
                         hardcore = hardcore,
                         onSetFfSpeed = { emu.ffMultiplier = it },
+                        onSetRewindSpeed = { emu.rewindMultiplier = it },
                         onSetShader = { savedShader = it; storage.settings.put(GameSettingsKeys.SHADER, it.id); gameView.setShader(it) },
                         onSetTiltShift = { TiltShiftSettings.setDefault(this@PlayerActivity, it); gameView.setTiltShift(it) },
                         onSetIntegerScaling = { ScaleSettings.setInteger(this@PlayerActivity, it); gameView.setIntegerScaling(it) },
                         onQuit = { finish() },
+                        achievements = RetroAchievements::achievements,
                     )
                     val notes = PlayerNotes(findViewById(android.R.id.content) as android.widget.FrameLayout).also { playerNotes = it }
                     hotkeys = HotkeyActions(
@@ -358,6 +363,8 @@ class PlayerActivity : Activity() {
 
         val packsDir = File(filesDir, "packs")
         val manifest = storage.packId?.let { PackStore(packsDir).byId(it) } ?: return
+        // Not handed to the emu thread at all, so neither of its scripts runs. The game's pack choice is kept.
+        if (HardcoreMode.blocks(manifest, hardcore)) return controller.showBlocked(manifest.name)
         val packDir = File(packsDir, manifest.id)
         if (!controller.showPack(manifest, packDir)) return
 
@@ -806,6 +813,7 @@ class PlayerActivity : Activity() {
         super.onPause()
         if (::emu.isInitialized) {
             emu.paused = true
+            emu.away = true
             emu.requestAutoSave() // the app may be killed while in the background, so don't wait for onDestroy
         }
         saveMirror?.requestOut()
@@ -815,7 +823,10 @@ class PlayerActivity : Activity() {
         super.onResume()
         resumed = true
         resumedAtMs = SystemClock.elapsedRealtime()
-        if (::emu.isInitialized) emu.paused = companionOverlay?.isShowing == true
+        if (::emu.isInitialized) {
+            emu.paused = companionOverlay?.isShowing == true
+            emu.away = false
+        }
         refreshWritePermission?.invoke()
     }
 
