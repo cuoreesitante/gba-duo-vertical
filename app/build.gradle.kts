@@ -4,13 +4,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// GBADuo Vertical's releases are GBADuo's version plus a revision of this fork: "1.0.7-vertical.1". Bump the revision
+// for a release of fork changes only; set it back to 1 after merging a new GBADuo version.
+val verticalRevision = 1
+
 android {
     namespace = "com.khumam.gbaduo"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.khumam.gbaduo"
+        // An app ID of its own, so GBADuo Vertical installs beside GBADuo rather than in its place.
+        applicationId = "com.cuoreesitante.gbaduovertical"
         minSdk = 30
         targetSdk = 35
         versionCode = 24
@@ -28,17 +33,31 @@ android {
         }
     }
 
+    signingConfigs {
+        // Releases are signed with GBADuo Vertical's own key, which the release workflow (.github/workflows/release.yml)
+        // takes from the repository's secrets. A build without it (on your own machine) is signed with the debug key.
+        System.getenv("RELEASE_KEYSTORE_FILE")?.let { keystore ->
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
-            // Test builds of the vertical split install beside the official app instead of replacing it.
+            // Test builds install beside the release instead of replacing it.
             applicationIdSuffix = ".dev"
-            versionNameSuffix = "-vertical"
+            versionNameSuffix = "-vertical.$verticalRevision-dev"
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            versionNameSuffix = "-vertical.$verticalRevision"
         }
     }
 
@@ -101,4 +120,12 @@ dependencies {
     testImplementation("org.json:json:20231013")
     // Runs WidgetRendererTest against real Android views.
     testImplementation("org.robolectric:robolectric:4.14.1")
+}
+
+// Version codes keep rising across GBADuo versions and fork revisions: GBADuo's code x 100 + the revision.
+androidComponents {
+    onVariants { variant ->
+        val base = android.defaultConfig.versionCode ?: 0
+        variant.outputs.forEach { it.versionCode.set(base * 100 + verticalRevision) }
+    }
 }

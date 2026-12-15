@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GBADuo Vertical</string>
+    <!-- Test builds install beside the release (app ID .dev): the name tells them apart. -->
+    <string name="app_name">GBADuo Vertical Dev</string>
 </resources>

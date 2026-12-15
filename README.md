@@ -28,11 +28,11 @@ Needs Android 11 or newer on a 64-bit ARM device.
 
 ## Install
 
-1. On your device, open the [Releases page](https://github.com/cuoreesitante/gba-duo-vertical/releases) and download the newest `GBADuo-Vertical-<version>.apk`.
+1. On your device, open the [latest release](https://github.com/cuoreesitante/gba-duo-vertical/releases/latest) and download `GBADuo-Vertical-<version>.apk`.
 2. Open it. If Android asks, allow your browser or file manager to install apps.
 3. Open **GBADuo Vertical** and tap **+** to add a ROM folder. Every `.gba`, `.gbc` and `.gb` file in it shows up in your library.
 
-GBADuo Vertical installs as its own app, beside GBADuo instead of replacing it, and keeps its own library and saves. Releases are test builds for now: if a new one won't install over the old one, uninstall GBADuo Vertical first (set **Settings > Save folder** beforehand to keep your saves).
+GBADuo Vertical installs as its own app, beside GBADuo instead of replacing it, and keeps its own library and saves. New releases install over the last one.
 
 **No games are included.** Use your own legally dumped ROMs.
 
@@ -50,7 +50,13 @@ cd gba-duo-vertical
 ./gradlew assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. Test builds also include tools for tracking down hangs: if the app stops responding, it offers a report you can share. Release builds (`./gradlew assembleRelease`) leave those tools out.
+The APK lands in `app/build/outputs/apk/debug/`. It installs as **GBADuo Vertical Dev**, beside the release, and includes tools for tracking down hangs: if the app stops responding, it offers a report you can share. Release builds (`./gradlew assembleRelease`) leave those tools out.
+
+## Releasing
+
+Pushing a version tag (`v1.0.7-vertical.1`, matching the app's version) makes GitHub build, sign and publish the release; see [`.github/workflows/release.yml`](.github/workflows/release.yml). Write the release notes in `release-notes/<tag>.md` first.
+
+To pick up a new version of GBADuo, merge its release tag, set `verticalRevision` back to 1 in `app/build.gradle.kts`, test, and tag the new version.
 
 ## Contributing
 

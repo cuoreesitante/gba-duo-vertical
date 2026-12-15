@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">GBADuo</string>
+    <string name="app_name">GBADuo Vertical</string>
     <plurals name="no_roms">
         <item quantity="one">No .gba, .gb or .gbc games (or .zip/.7z of them) found in your folder</item>
         <item quantity="other">No .gba, .gb or .gbc games (or .zip/.7z of them) found in your %d folders</item>
